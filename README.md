@@ -8,6 +8,8 @@ Running `lake build` from bash on every edit reloads `Mathlib` imports each time
 - **Multi-file and multi-library workspaces:** Register multiple Lean/Mathlib projects on one server (`--project name=path`). Each agent gets an isolated workspace backed by a shared "layer", allowing efficient sharing of memory and other system resources. 
 - **Saving built library snapshots:** Lets you snapshot a built workspace so other agents can immediately check and build new files on top of the newly proved lemmas.
 
+Note: This server is derived from an HPC-specific version built for our cluster setup, and may be less robust on general single-machine environments as a result.
+
 ## Requirements
 
 - Linux with Python 3.11+ and `elan`
@@ -61,6 +63,26 @@ assert res["ok"]
 lean-server bench --project demo --concurrency 1,2,4,8 --checks-per-level 12
 ```
 
+## Benchmarks
+
+We tested `lean-server` on an 8-core, 50 GB RAM machine against two standard setups: giving each agent its own git worktree and `lake serve` process, and running `lake env lean` in a 4-worker pool. All three share the same prebuilt Mathlib (`v4.35.0`) cache.
+
+In each run, agents build two shared modules, write new modules that import them, edit one of the shared modules mid-way through, and update the dependent modules to match:
+
+| Agents | Setup | Completed | Total time | Median check | Peak RAM |
+| ---: | :--- | :--- | ---: | ---: | ---: |
+| 4 | `lean-server` (4 workers) | yes | 186 s | 0.5 s | 15.5 GB |
+| 4 | `lake serve` per agent | yes | 144 s | 0.3 s | 14.9 GB |
+| 8 | `lean-server` (4 workers) | yes | 189 s | 0.7 s | 14.7 GB |
+| 8 | `lake serve` per agent | yes | 282 s | 0.4 s | 23.0 GB |
+| 16 | `lean-server` (4 workers) | yes | 193 s | 1.3 s | 14.6 GB |
+| 16 | `lake serve` per agent | timed out | — | — | 25.7 GB |
+| 16 | `lake env lean` (4 workers) | yes | 349 s | 35.9 s | 11.5 GB |
+| 24 | `lean-server` (4 workers) | yes | 225 s | 2.5 s | 15.3 GB |
+| 24 | `lake serve` per agent | timed out | — | — | 34.9 GB |
+
+With 4 agents, giving each agent its own `lake serve` is slightly faster since everything fits in RAM. Above 8 agents, `lean-server` keeps memory around 15 GB and checks in 1–2 seconds, while per-agent `lake serve` times out and `lake env lean` slows down to 36 seconds per check. Full details and scripts are in [`benchmarks/`](benchmarks/README.md).
+
 ## Configuration
 
 | Flag / Env Var | Default | Description |
@@ -77,7 +99,3 @@ lean-server bench --project demo --concurrency 1,2,4,8 --checks-per-level 12
 
 - [`AGENT.md`](AGENT.md) — CLI and HTTP reference (checking files, inspecting goal states, syncing workspaces, running `lake build`, checking axioms, and saving snapshots)
 - [`deploy/lean-server.service`](deploy/lean-server.service) — `systemd` unit template
-
-## Use cases
-- Lean backend for developing winning system at [Lean Refactor Competition](https://huggingface.co/spaces/delta-lab-ai/lean-refactor-arena)
-- Earlier iterations on UW Hyak Computing Cluster used in TheoremGraph.
