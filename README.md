@@ -77,3 +77,7 @@ lean-server bench --project demo --concurrency 1,2,4,8 --checks-per-level 12
 
 - [`AGENT.md`](AGENT.md) — CLI and HTTP reference (checking files, inspecting goal states, syncing workspaces, running `lake build`, checking axioms, and saving snapshots)
 - [`deploy/lean-server.service`](deploy/lean-server.service) — `systemd` unit template
+
+## Use cases
+- Lean backend for developing winning system at [Lean Refactor Competition](https://huggingface.co/spaces/delta-lab-ai/lean-refactor-arena)
+- Earlier iterations on UW Hyak Computing Cluster used in TheoremGraph.
