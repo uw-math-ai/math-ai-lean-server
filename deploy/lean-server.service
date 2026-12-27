@@ -1,0 +1,46 @@
+[Unit]
+Description=Sandboxed Lean 4 Compile and Incremental LSP Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lean-server
+Group=lean-server
+StateDirectory=lean-server
+RuntimeDirectory=lean-server
+RuntimeDirectoryMode=0750
+
+# Optional environment overrides (e.g. ELAN_HOME=/opt/elan)
+EnvironmentFile=-/etc/lean-server/env
+
+ExecStart=/usr/local/bin/lean-server serve \
+  --work-root /var/lib/lean-server/work \
+  --host 127.0.0.1 \
+  --port 8765 \
+  --socket /run/lean-server/lean-server.sock \
+  --token-file /etc/lean-server/token \
+  --sandbox auto \
+  --project mathlib=/srv/lean-projects/mathlib
+
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+LimitNOFILE=65536
+UMask=0077
+
+# Hardening (RestrictNamespaces and ProtectProc are intentionally omitted so
+# bubblewrap can create user/net namespaces and the PSS watchdog can read /proc)
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/lean-server /run/lean-server
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target
