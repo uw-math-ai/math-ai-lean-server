@@ -1,5 +1,14 @@
 # Benchmarks
 
+This directory documents two complementary evaluations on an 8-vCPU, `50–51 GiB` RAM Linux machine:
+
+1. **[`flt-coupled16.md`](flt-coupled16.md) — Live $N = 16 \times 25\text{ min}$ multi-agent Anthropic `FLT` evaluation (`v4.33.0`, zero manual knobs):** Paired live LLM swarms formalizing `543` kernel-trackable theorems across 16 heavy coupled modules (`730L–3,361L`). Zero-knob `lean-server` delivered **`3.37×` more theorems integrated on `origin/main` (`354` vs `105`, `9/16` vs `1/16` full modules)**, **`2.87×` worktree verified (`382` vs `133`)**, **`2.15×` best verified (`404` vs `188`)**, **`6.97×` lower peak `load1` (`16.80` vs `117.11`)**, and **`6.0×` fewer timeouts (`4` vs `24`)** with `0` OOMs.
+2. **Deterministic multi-file replay (`v4.35.0`, below):** Scripted concurrency sweep (`N = 4..24`) comparing `lean-server`, per-agent `lake serve`, and `lake env lean`.
+
+---
+
+## Deterministic Multi-File Replay (`v4.35.0`)
+
 We tested `lean-server` on a multi-file Mathlib (`v4.35.0`) project against two standard ways to run multiple agents on one Linux machine:
 
 - **`lake serve` per agent:** Each agent gets its own git worktree and `lake serve` process (2 threads each), sharing the same prebuilt Mathlib `.lake/packages` cache. When shared modules are built, the updated files and `.lake/build` artifacts are copied to every worktree and the LSP sessions are notified of the file changes.

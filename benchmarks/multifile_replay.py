@@ -36,15 +36,25 @@ import time
 from typing import Any, Callable, Iterator, Sequence
 import uuid
 
-_REPO_SRC = Path(__file__).resolve().parents[1] / "src"
-if _REPO_SRC.is_dir() and str(_REPO_SRC) not in sys.path:
-    sys.path.insert(0, str(_REPO_SRC))
+_REPO_PYTHON = Path(__file__).resolve().parents[1] / "python"
+_BENCH_DIR = Path(__file__).resolve().parent
+for _p in (_REPO_PYTHON, _BENCH_DIR):
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
-from lean_server.client import LeanServerClient
-from lean_server.lsp import LeanLspSession, WATCHED_FILE_CHANGED, WATCHED_FILE_CREATED
-from lean_server.models import read_toolchain_tag
-from lean_server.sandbox import DirectSandbox, read_host_memory_bytes, read_process_tree_pss_bytes
-from lean_server.workspaces import parse_axioms_output, render_axioms_driver
+from lean_server_client import LeanServerClient
+from _bench_helpers import (
+    DirectSandbox,
+    LeanLspSession,
+    WATCHED_FILE_CHANGED,
+    WATCHED_FILE_CREATED,
+    parse_axioms_output,
+    read_host_memory_bytes,
+    read_process_tree_pss_bytes,
+    read_toolchain_tag,
+    render_axioms_driver,
+    resolve_lean_server_bin,
+)
 
 
 def pct(vals: Sequence[float], q: float) -> float:
@@ -598,19 +608,17 @@ def managed_lean_server(
     lsp_threads: int,
     sandbox: str,
     max_session_mem_mb: int,
+    lean_server_bin: str | None = None,
 ) -> Iterator[tuple[str, str, int]]:
     work_dir = Path(tempfile.mkdtemp(prefix="lean-server-mf-"))
     token = f"mf-{uuid.uuid4().hex}"
     tok_file = work_dir / "token"
     tok_file.write_text(token + "\n", encoding="utf-8")
     url = f"http://127.0.0.1:{port}"
-    env = os.environ.copy()
-    existing_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = f"{_REPO_SRC}:{existing_pp}" if existing_pp else str(_REPO_SRC)
     log_f = open(work_dir / "server.log", "w", encoding="utf-8")
     srv = subprocess.Popen(
         [
-            sys.executable, "-m", "lean_server", "serve",
+            resolve_lean_server_bin(lean_server_bin), "serve",
             "--host", "127.0.0.1",
             "--port", str(port),
             "--project", f"benchlib={project_dir}",
@@ -623,7 +631,6 @@ def managed_lean_server(
             "--max-session-mem-mb", str(max_session_mem_mb),
             "--token-file", str(tok_file),
         ],
-        env=env,
         stdout=log_f,
         stderr=subprocess.STDOUT,
     )
@@ -666,6 +673,7 @@ def run_lean_server(
     max_session_mem_mb: int,
     think_scale: float,
     step_timeout_s: float,
+    lean_server_bin: str | None = None,
 ) -> dict[str, Any]:
     n = workload["n_agents"]
     salt = workload["salt"]
@@ -687,6 +695,7 @@ def run_lean_server(
         lsp_threads=lsp_threads,
         sandbox=sandbox,
         max_session_mem_mb=max_session_mem_mb,
+        lean_server_bin=lean_server_bin,
     ) as (url, token, srv_pid):
         boot_s = round(time.monotonic() - t_all, 2)
         sampler = SystemSampler(lambda: [srv_pid])
@@ -1309,6 +1318,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Multi-file interdependent Mathlib benchmark for lean-server")
     ap.add_argument("--project-dir", type=Path, required=True)
     ap.add_argument("--toolchain-dir", type=str, default=None)
+    ap.add_argument("--lean-server-bin", type=str, default=None)
     ap.add_argument("--concurrency", type=str, default="4,8,16,32")
     ap.add_argument("--systems", type=str, default="lean-server,native-worktrees,native-subprocess")
     ap.add_argument("--subprocess-max-n", type=int, default=16, help="Skip native-subprocess above this concurrency")
@@ -1352,6 +1362,7 @@ def main() -> None:
                     max_session_mem_mb=args.max_session_mem_mb,
                     think_scale=args.think_scale,
                     step_timeout_s=args.step_timeout_s,
+                    lean_server_bin=args.lean_server_bin,
                 )
                 port += 1
             elif sys_name == "native-worktrees":
@@ -1373,6 +1384,7 @@ def main() -> None:
                     lean_threads=args.lsp_threads,
                     think_scale=args.think_scale,
                     step_timeout_s=args.step_timeout_s,
+                    lean_server_bin=args.lean_server_bin,
                 )
             else:
                 raise SystemExit(f"unknown system: {sys_name}")
