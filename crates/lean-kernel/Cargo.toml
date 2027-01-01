@@ -1,0 +1,15 @@
+[package]
+name = "lean-kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure, zero-I/O, zero-unsafe core state machines and invariants for lean-server and lean-klone."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+
+[dev-dependencies]
+proptest = "1"

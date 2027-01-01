@@ -12,6 +12,11 @@
       fhs = pkgs.buildFHSEnv {
         name = "lean-server-fhs";
         targetPkgs = p: with p; [
+          rustc
+          cargo
+          rustfmt
+          clippy
+          pkg-config
           python3
           bubblewrap
           git
@@ -31,7 +36,8 @@
           cacert
         ];
         profile = ''
-          export PYTHONPATH="$PWD/src''${PYTHONPATH:+:$PYTHONPATH}"
+          export PATH="$PWD/target/release''${PATH:+:$PATH}"
+          export PYTHONPATH="$PWD/python''${PYTHONPATH:+:$PYTHONPATH}"
         '';
         runScript = "bash";
       };
