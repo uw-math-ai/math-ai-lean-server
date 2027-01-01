@@ -20,7 +20,8 @@ On a Mathlib4 (`v4.35.0`) multi-file concurrency sweep from 4 to 24 agents, `lea
 
 ## Requirements
 
-- Linux with `elan` (or a pre-installed Lean 4 toolchain)
+- Linux (`x86_64` or `aarch64`) with `elan` or a pre-installed Lean 4 toolchain (macOS support is in the works)
+- Suitable for machines with 16+ GB RAM and 4+ CPU cores
 - Rust (`cargo`, stable / 2024 edition) to build from source, or a prebuilt `lean-server` binary
 - Optional: `bubblewrap` (`sudo apt-get install -y bubblewrap`) for single-host sandboxing
 - Optional: Python 3.11+ if using the Python client (`python/lean_server_client.py`)
