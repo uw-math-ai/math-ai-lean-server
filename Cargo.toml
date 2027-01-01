@@ -1,0 +1,35 @@
+[package]
+name = "lean-server"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Shared Lean 4 server with dynamic warm worker pooling and copy-on-write layers for multi-agent workflows."
+
+[[bin]]
+name = "lean-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+clap = { version = "4", features = ["derive", "env"] }
+hex = "0.4"
+libc = "0.2"
+nix = { version = "0.29", default-features = false, features = ["process", "signal", "sched", "hostname"] }
+percent-encoding = "2"
+procfs = "0.17"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
+which = "7"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = "0.5"

@@ -1,4 +1,4 @@
-"""Stdlib-only HTTP/Unix-socket client for `lean-server`."""
+"""Zero-dependency stdlib Python 3.11+ client for `lean-server`."""
 
 from __future__ import annotations
 
@@ -20,20 +20,20 @@ class ClientApiError(RuntimeError):
         code: str,
         message: str,
         *,
+        blame: str = "server",
         retryable: bool = False,
         details: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(f"HTTP {status} [{code}]: {message}")
         self.status = int(status)
         self.code = str(code)
+        self.blame = str(blame)
         self.message = str(message)
         self.retryable = bool(retryable)
         self.details = dict(details) if details else {}
 
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
-    """HTTP/1.1 connection over a local Unix domain socket."""
-
     def __init__(self, socket_path: Path, timeout: float) -> None:
         super().__init__("localhost", timeout=timeout)
         self._socket_path = str(socket_path)
@@ -46,7 +46,7 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
 
 
 class LeanServerClient:
-    """Thread-safe HTTP/1.1 client supporting TCP (`http`/`https`) and Unix sockets."""
+    """Thread-safe HTTP/1.1 client for TCP (`http`/`https`) and Unix domain sockets."""
 
     def __init__(
         self,
@@ -131,6 +131,7 @@ class LeanServerClient:
                     status,
                     str(err.get("code", "api_error")),
                     str(err.get("message", reason)),
+                    blame=str(err.get("blame", "client" if status < 500 else "server")),
                     retryable=bool(err.get("retryable", False)),
                     details=err.get("details") if isinstance(err.get("details"), dict) else None,
                 )
@@ -146,21 +147,23 @@ class LeanServerClient:
 
     def projects(self) -> list[dict[str, Any]]:
         data = self._request("GET", "/v1/projects")
-        if isinstance(data, dict) and isinstance(data.get("projects"), list):
-            return list(data["projects"])
-        return list(data) if isinstance(data, list) else []
+        return list(data.get("projects") or data.get("layers") or [])
 
     def check(
-        self, project: str, content: str, *, file: str = "Scratch.lean", timeout_s: float = 120.0
+        self,
+        project: str,
+        content: str,
+        *,
+        file: str = "Scratch.lean",
+        timeout_s: float = 120.0,
+        include_error_goals: bool = False,
+        max_error_goals: int = 3,
     ) -> dict[str, Any]:
-        return dict(
-            self._request(
-                "POST",
-                "/v1/check",
-                {"project": project, "content": content, "file": file, "timeout_s": timeout_s},
-                timeout_s=timeout_s,
-            )
-        )
+        body: dict[str, Any] = {"project": project, "content": content, "file": file, "timeout_s": timeout_s}
+        if include_error_goals:
+            body["include_error_goals"] = True
+            body["max_error_goals"] = int(max_error_goals)
+        return dict(self._request("POST", "/v1/check", body, timeout_s=timeout_s))
 
     def goal(
         self,
@@ -177,46 +180,50 @@ class LeanServerClient:
             body["col"] = col
         return dict(self._request("POST", "/v1/goal", body, timeout_s=timeout_s))
 
-    def batch_check(
-        self,
-        project: str,
-        items: Sequence[Mapping[str, Any]],
-        *,
-        timeout_s: float = 120.0,
-        max_workers: int | None = None,
-    ) -> dict[str, Any]:
-        body: dict[str, Any] = {"project": project, "items": [dict(i) for i in items], "timeout_s": timeout_s}
-        if max_workers is not None:
-            body["max_workers"] = max_workers
-        return dict(self._request("POST", "/v1/batch/check", body, timeout_s=timeout_s))
-
     def sync(
         self,
         ws_id: str,
         project: str,
-        files: Mapping[str, str],
+        files: Mapping[str, str] | None = None,
         *,
         deleted_files: Sequence[str] = (),
-        full: bool = True,
+        restore_to_base: Sequence[str] = (),
+        full: bool = False,
     ) -> dict[str, Any]:
-        enc = quote(ws_id, safe="")
-        body = {"project": project, "files": dict(files), "deleted_files": list(deleted_files), "full": bool(full)}
-        return dict(self._request("POST", f"/v1/workspaces/{enc}/sync", body))
+        body: dict[str, Any] = {"project": project, "full": bool(full)}
+        if deleted_files:
+            body["deleted_files"] = list(deleted_files)
+        if restore_to_base:
+            body["restore_to_base"] = list(restore_to_base)
+        if files is not None:
+            body["files"] = dict(files)
+        return dict(self._request("POST", f"/v1/workspaces/{quote(ws_id, safe='')}/sync", body))
 
-    def ws_check(self, ws_id: str, files: Sequence[str], *, timeout_s: float = 120.0) -> dict[str, Any]:
-        enc = quote(ws_id, safe="")
-        return dict(
-            self._request("POST", f"/v1/workspaces/{enc}/check", {"files": list(files), "timeout_s": timeout_s}, timeout_s=timeout_s)
-        )
+    def rebase(self, ws_id: str, project: str) -> dict[str, Any]:
+        return dict(self._request("POST", f"/v1/workspaces/{quote(ws_id, safe='')}/rebase", {"layer": project}))
+
+    def ws_check(
+        self,
+        ws_id: str,
+        files: Sequence[str],
+        *,
+        timeout_s: float = 120.0,
+        include_error_goals: bool = False,
+        max_error_goals: int = 3,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"files": list(files), "timeout_s": timeout_s}
+        if include_error_goals:
+            body["include_error_goals"] = True
+            body["max_error_goals"] = int(max_error_goals)
+        return dict(self._request("POST", f"/v1/workspaces/{quote(ws_id, safe='')}/check", body, timeout_s=timeout_s))
 
     def ws_goal(
         self, ws_id: str, file: str, line: int, col: int | None = None, *, timeout_s: float = 30.0
     ) -> dict[str, Any]:
-        enc = quote(ws_id, safe="")
         body: dict[str, Any] = {"file": file, "line": line, "timeout_s": timeout_s}
         if col is not None:
             body["col"] = col
-        return dict(self._request("POST", f"/v1/workspaces/{enc}/goal", body, timeout_s=timeout_s))
+        return dict(self._request("POST", f"/v1/workspaces/{quote(ws_id, safe='')}/goal", body, timeout_s=timeout_s))
 
     def build(
         self,
@@ -227,23 +234,20 @@ class LeanServerClient:
         timeout_s: float | None = None,
         invalidate_dependents_of: Sequence[str] | None = None,
     ) -> dict[str, Any]:
-        enc = quote(ws_id, safe="")
         body: dict[str, Any] = {"targets": list(targets), "old": bool(old)}
         if timeout_s is not None:
             body["timeout_s"] = timeout_s
         if invalidate_dependents_of is not None:
             body["invalidate_dependents_of"] = list(invalidate_dependents_of)
-        return dict(self._request("POST", f"/v1/workspaces/{enc}/build", body, timeout_s=timeout_s))
+        return dict(self._request("POST", f"/v1/workspaces/{quote(ws_id, safe='')}/build", body, timeout_s=timeout_s))
 
-    def axioms(
-        self, ws_id: str, module: str, declarations: Sequence[str], *, timeout_s: float = 60.0
-    ) -> dict[str, Any]:
-        enc = quote(ws_id, safe="")
+    def axioms(self, ws_id: str, module: str, declarations: Sequence[str], *, timeout_s: float = 60.0) -> dict[str, Any]:
         body = {"module": module, "declarations": list(declarations), "timeout_s": timeout_s}
-        return dict(self._request("POST", f"/v1/workspaces/{enc}/axioms", body, timeout_s=timeout_s))
+        return dict(self._request("POST", f"/v1/workspaces/{quote(ws_id, safe='')}/axioms", body, timeout_s=timeout_s))
 
-    def promote(self, ws_id: str, *, name: str) -> dict[str, Any]:
-        return dict(self._request("POST", f"/v1/workspaces/{quote(ws_id, safe='')}/promote", {"name": name}))
+    def promote(self, ws_id: str, *, name: str | None = None) -> dict[str, Any]:
+        body = {} if name is None else {"name": name}
+        return dict(self._request("POST", f"/v1/workspaces/{quote(ws_id, safe='')}/promote", body))
 
     def delete_workspace(self, ws_id: str) -> dict[str, Any]:
         return dict(self._request("DELETE", f"/v1/workspaces/{quote(ws_id, safe='')}"))
